@@ -1,10 +1,13 @@
-# EHRShot Women's Health Network Analysis
+# EHRShot Women's Health Network Analysis & Graph Machine Learning
 
-This project builds and compares condition co-occurrence networks for female patient cohorts using OMOP Common Data Model (OMOP-CDM) tables. It analyzes network structure, condition centrality, and the relationship between conditions and recorded mortality.
+This repository contains two connected clinical network informatics workflows built on the EHRShot OMOP Common Data Model (OMOP-CDM) tables:
 
-The workflow is implemented in Python and can be run from the main script or explored step by step in the Jupyter notebook.
+1. **Project 1 — Descriptive Comorbidity Network Analysis:** Builds and compares condition co-occurrence networks and recorded mortality associations across female racial and ethnic cohorts (`ehrshot_network_analysis.py`).
+2. **Project 2 — Leakage-Safe Predictive Modeling with Graph Neural Networks (GNNs):** Extends the Project 1 cardio-renal-metabolic findings into a temporally bounded node classification experiment predicting newly recorded Chronic Kidney Disease (CKD) within 12 months among female patients with prior Type 2 Diabetes Mellitus (`project2.py`).
 
-> **Research use only:** This project is an analytical workflow, not a clinical decision-support tool. Ensure that data use, storage, and sharing comply with applicable privacy requirements.
+> **Research use only:** All analyses and model outputs reflect observational associations in recorded clinical care and billing codes, not causal effects, biological disease onset, or clinical decision-support recommendations.
+
+---
 
 ## Project structure
 
@@ -14,35 +17,74 @@ ehrshot-network/
 │   ├── person.csv
 │   ├── condition_occurrence.csv
 │   ├── visit_occurrence.csv
-│   └── death.csv
+│   ├── death.csv
+│   └── concept.csv
 ├── outputs/
 │   ├── nodes*.csv
 │   ├── edges*.csv
 │   ├── *_network.png
 │   ├── demographic_comparison.graphml
-│   └── top_diagnosis_jaccard_overlap.csv
+│   ├── modularity_permutation_test.csv
+│   ├── top_diagnosis_jaccard_overlap.csv
+│   ├── node_mapping.csv
+│   └── project2/
+│       ├── nodes.csv
+│       ├── edges.csv
+│       ├── graph_features.npz
+│       ├── feature_names.csv
+│       ├── graph_construction_thresholds.json
+│       ├── split_manifest.csv
+│       ├── hyperparameter_records.csv
+│       ├── best_hyperparameters.json
+│       ├── training_logs.csv
+│       ├── history_<model>_seed<seed>.csv
+│       ├── model_runs.csv
+│       ├── model_summary.csv
+│       ├── ablation_runs.csv
+│       ├── ablation_summary.csv
+│       ├── test_predictions.csv
+│       ├── training_curves_seed42.png
+│       ├── pr_roc_curves_seed42.png
+│       ├── confusion_matrices_seed42.png
+│       └── checkpoints/
+│           ├── logistic_seed<seed>.pkl
+│           └── <gnn_model>_seed<seed>.pt
 ├── src/
 │   ├── cohort.py
 │   ├── graph.py
 │   ├── network_metrics.py
-│   └── plot_network.py
+│   ├── plot_network.py
+│   ├── task_definition.py
+│   ├── features.py
+│   ├── temporal_graph.py
+│   ├── models.py
+│   ├── training.py
+│   ├── evaluation.py
+│   └── ablations.py
+├── tests/
+│   └── test_temporal_graph.py
 ├── EHRShot_Network_Analysis.ipynb
 ├── ehrshot_network_analysis.py
+├── ehrshot_project2_analysis.py
+├── project2.py
 ├── requirements.txt
 └── Pipfile
 ```
 
-## Requirements
+---
 
-- Python 3.10 or later
-- Dependencies listed in `requirements.txt`
+## Requirements & installation
 
-Create and activate a virtual environment, then install the project dependencies:
+- Python 3.10 or later (tested with Python 3.12)
+- Core dependencies in `requirements.txt`, plus `torch`, `torch-geometric`, `scikit-learn`, and `pytest` for Project 2
+
+Create and activate a virtual environment, then install the dependencies:
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+pip install torch scikit-learn torch-geometric pytest
 ```
 
 On Windows, activate the environment with:
@@ -51,96 +93,106 @@ On Windows, activate the environment with:
 .venv\Scripts\activate
 ```
 
+---
+
 ## Input data
 
 Place the following OMOP-CDM CSV files in `data/`:
 
-| File                       | Purpose                                                         |
-| -------------------------- | --------------------------------------------------------------- |
-| `person.csv`               | Patient gender, race, and ethnicity concepts                    |
-| `condition_occurrence.csv` | Recorded condition concepts and visit identifiers               |
-| `visit_occurrence.csv`     | Patient-to-visit associations used to validate condition visits |
-| `death.csv`                | Patient identifiers used to determine recorded mortality status |
+| File                       | Purpose                                                                                |
+| -------------------------- | -------------------------------------------------------------------------------------- |
+| `person.csv`               | Patient gender, year of birth, race, and ethnicity concepts                            |
+| `condition_occurrence.csv` | Recorded condition concepts, condition start dates, and visit identifiers              |
+| `visit_occurrence.csv`     | Patient-to-visit associations and visit start/end dates                                |
+| `death.csv`                | Patient identifiers and death dates used for mortality linkage and censoring           |
+| `concept.csv`              | OMOP concept metadata used to map concept IDs to human-readable SNOMED condition names |
 
-The tables must include the columns used by the pipeline, including `person_id`, `gender_concept_id`, `race_concept_id`, `ethnicity_concept_id`, `visit_occurrence_id`, and `condition_concept_id`. The cohort module checks required columns and raises an error if any are missing.
+---
 
-## Running the analysis
+## Project 1: Descriptive Condition Network Analysis
 
-Run the complete pipeline from the project root:
+### Running Project 1
+
+Run the complete Project 1 descriptive pipeline from the project root:
 
 ```bash
 python ehrshot_network_analysis.py
 ```
 
-The script reads input files from `data/`, creates `outputs/` if needed, and writes graph exports, comparison results, and visualizations there.
+Or explore the cells interactively in `EHRShot_Network_Analysis.ipynb`.
 
-For an interactive, step-by-step version of the workflow, open `EHRShot_Network_Analysis.ipynb` in a Jupyter environment and run its cells.
+### Project 1 workflow
 
-## Analysis workflow
+1. **Cohort construction (`src/cohort.py`):** Selects female patients (`gender_concept_id = 8532`) and builds four demographic cohorts: Black females, Hispanic females, Asian females, and Non-Hispanic White females. Conditions observed in fewer than 10 distinct patients within a cohort are excluded by default.
+2. **Condition network construction (`src/graph.py`):** Builds an undirected co-occurrence graph per cohort where condition concepts recorded during the same visit are connected and weighted by Pointwise Mutual Information (PMI). A terminal mortality node (`NODE_DEATH`) is connected to conditions observed in deceased patients.
+3. **Network metrics & comparison (`src/network_metrics.py`, `src/plot_network.py`):** Computes degree centrality, PMI-weighted degree, betweenness centrality, Louvain modularity, case-fatality co-occurrence ratios, pairwise Top-20 hub Jaccard overlap, and modularity permutation tests, saving exports and visualizations to `outputs/`.
 
-### 1. Cohort construction
+---
 
-The pipeline selects records for female patients using `gender_concept_id = 8532` and creates demographic cohorts using race and ethnicity concept IDs:
+## Project 2: Leakage-Safe Predictive Modeling with Graph Neural Networks
 
-- Black females
-- Hispanic females
-- Asian females
-- Non-Hispanic White females
+### Clinical task & prediction protocol
 
-Conditions observed in fewer than 10 distinct patients within a cohort are excluded by default. Cohort definitions and the minimum patient count are configurable in `src/cohort.py` and in the main script.
+Motivated by Project 1's identification of Chronic Kidney Disease (CKD) as a high-betweenness bridge connecting Type 2 Diabetes Mellitus and cardiovascular disease to mortality, Project 2 formulates a temporally bounded binary node classification task:
 
-### 2. Condition network construction
+- **Target population:** Female patients (`gender_concept_id = 8532`) with a prior recorded standard SNOMED diagnosis of Type 2 Diabetes Mellitus (`201826`, `4193704`).
+- **Index date ($t_0$):** The earliest visit start date strictly after the patient's initial Type 2 Diabetes diagnosis where the patient has no prior recorded CKD on or before $t_0$ and at least one diabetes record inside the lookback window. Each eligible patient contributes at most one prediction example ($N = 381$ patients: $29$ incident CKD positives, $352$ negative controls, $7.61\%$ positive rate).
+- **Observation (lookback) window:** $[t_0 - 730\text{ days}, t_0)$ (24 months strictly prior to $t_0$).
+- **Outcome horizon:** $(t_0, t_0 + 365\text{ days}]$ (newly recorded diagnosis among 14 standard SNOMED CKD concepts within 12 months after $t_0$).
+- **Follow-up & censoring rules:** Requires observable follow-up at or beyond $t_0 + 365\text{ days}$ (using the latest recorded visit or condition timestamp as a follow-up proxy) and excludes patients with a recorded death date on or before $t_0 + 365\text{ days}$.
 
-For each cohort, the workflow builds an undirected graph:
+### Leakage prevention safeguards
 
-- **Condition nodes** represent OMOP condition concept IDs.
-- **Condition co-occurrence edges** connect conditions recorded during the same patient visit. Duplicate occurrences of a condition within a visit are counted once.
-- **Edge attributes** include the raw co-occurrence count and pointwise mutual information (PMI).
-- **Mortality node** (`NODE_DEATH`) is added when the cohort contains patients present in `death.csv`. It is connected to conditions recorded for those patients.
+1. **Strict temporal separation:** Input features and patient–diagnosis edges use only pre-index records ($t < t_0$); labels come strictly from $(t_0, t_0 + 365\text{ days}]$. The all-time Project 1 graph and `NODE_DEATH` are never used as predictive inputs.
+2. **Patient-disjoint stratified splits:** Patients are partitioned into disjoint training ($266$), validation ($57$), and test ($58$) sets across fixed random seeds (`42, 43, 44`).
+3. **Training-only preprocessing and graph topology:** Diagnosis vocabulary selection ($712$ concepts with `min_count >= 2` in training patients), age standardization ($\mu_{\text{train}}, \sigma_{\text{train}}$), and diagnosis–diagnosis PMI co-occurrence edges ($74,436$ directed edges) are estimated **exclusively from training patients** (`tests/test_temporal_graph.py`).
+4. **One-way patient history edges:** Patient history edges ($5,857$ directed edges) point strictly from diagnosis nodes to patient nodes ($\text{diagnosis} \to \text{patient}$) so held-out test patients aggregate comorbidity context without passing messages back into shared diagnosis nodes.
+5. **Target & proxy code exclusion:** All 14 target CKD concepts, 5 related renal disorder concepts (`45768812`, `443731`, `192279`, `200687`, `198124`), and the unmapped placeholder concept `0` are excluded from input features.
 
-The case-fatality co-occurrence ratio for a condition is calculated as the number of deceased patients with that condition divided by the number of patients with that condition in the cohort. This is an observational association, not a causal or predictive estimate.
+### Implemented models & Extra Credit (Option A)
 
-### 3. Network metrics
+All models are trained and evaluated on the exact same patient splits and 714-dimensional feature matrix (`src/models.py`, `src/training.py`):
 
-The analysis calculates condition-node metrics for each cohort:
+- **`logistic`:** Class-balanced $L_2$-regularized Logistic Regression non-graph baseline trained on patient node features.
+- **`gcn`:** 2-layer Graph Convolutional Network (`GCNConv`).
+- **`sage`:** 2-layer inductive GraphSAGE network (`SAGEConv`) with separate self and neighbor projections.
+- **`gat`:** 2-layer multi-head Graph Attention Network (`GATConv`, 4 attention heads).
+- **`temporal_resgat` (Extra Credit Option A — `TimeAwareResidualGAT`):** A custom 2-layer edge-attributed residual GAT (`edge_dim = 2`) that incorporates edge type ($\mathbb{I}_{\text{diagnosis}\to\text{patient}}$) and log-normalized pre-index diagnosis recency ($\log(1 + \Delta t) / \log(1 + 730)$) into multi-head attention logits, paired with a learnable sigmoid residual gate and `LayerNorm` to prevent oversmoothing.
 
-- Degree and degree centrality
-- Weighted degree, using PMI-derived edge weights
-- Betweenness centrality
-- Louvain community assignment and graph modularity
-- Case-fatality ratio and fatality count
+### Running Project 2
 
-The centrality and community metrics are calculated on the condition-only subgraph; the mortality node is excluded from those calculations.
+Run the complete Project 2 workflow (cohort construction, hyperparameter grid search, 3-seed baseline and extra-credit evaluation, all 5 experimental ablation categories, checkpoint saving, and figure generation) with a single command:
 
-### 4. Demographic comparison
+```bash
+python project2.py
+```
 
-The workflow combines cohort graphs into a comparison graph and calculates pairwise Jaccard overlap among the top 20 diagnoses, ranked by betweenness centrality.
+You can also customize parameters via CLI flags if needed:
 
-A permutation-based modularity test is implemented in `src/network_metrics.py`, but it is not run by default in `ehrshot_network_analysis.py`.
+```bash
+python project2.py \
+  --seeds 42,43,44 \
+  --lookback-days 730 \
+  --horizon-days 365 \
+  --min-pmi 0.0 \
+  --device cpu
+```
 
-### 5. Visualization
+Run the leakage-prevention unit test with:
 
-The pipeline renders cohort-specific and demographic-comparison network figures using a force-directed (Fruchterman–Reingold) layout.
+```bash
+PYTHONPATH=src pytest tests/test_temporal_graph.py -v
+```
 
-In cohort figures, node size reflects betweenness centrality, node color represents Louvain community assignment, and mortality edges are distinguished from condition co-occurrence edges. The comparison figure uses edge colors to distinguish demographic cohorts.
+### Project 2 deliverables written to `outputs/project2/`
 
-## Outputs
-
-The main script writes the following files to `outputs/`:
-
-- `nodes.csv` and `nodes_<cohort>.csv` — condition and mortality node identifiers
-- `edges_all_cohorts.csv` — combined edge list with a cohort column
-- `edges_<cohort>.csv` — edge list for each cohort
-- `<cohort>_network.png` — network visualization for each cohort
-- `demographic_comparison.graphml` — cohort comparison graph, including cohort-specific edge attributes
-- `demographic_comparison_network.png` — visualization of the comparison graph
-- `top_diagnosis_jaccard_overlap.csv` — pairwise overlap among top diagnoses
-- `node_mapping.csv` — mapping of node IDs to human-readable OMOP concept metadata
-
-Outputs are regenerated from the input data when the analysis script is run.
-
-## Reproducibility and interpretation
-
-The graph layout and Louvain community detection use fixed random seeds to make results more reproducible. Results still depend on the input data, cohort definitions, and analysis parameters.
-
-Condition nodes are labeled with concept IDs in the current exports and visualizations. Mapping those IDs to human-readable concept names may be added as a separate step if a suitable OMOP concept table is available.
+- `nodes.csv` and `edges.csv` — Complete Project 2 graph node list ($1,093$ nodes) and directed edge list ($80,293$ edges) with weights and recency attributes.
+- `graph_features.npz` and `feature_names.csv` — Compressed feature matrices and 714 feature column names.
+- `graph_construction_thresholds.json` — Verified OMOP concept ID lists, lookback/horizon windows, PMI thresholds, and graph dimensions.
+- `split_manifest.csv` — De-identified sample indices, train/validation/test assignments, labels, and demographic subgroup keys.
+- `hyperparameter_records.csv` and `best_hyperparameters.json` — Full validation grid search results and best selected configuration per model.
+- `training_logs.csv` and `history_<model>_seed<seed>.csv` — Epoch-by-epoch training loss, validation AUPRC, and early-stopping epochs.
+- `checkpoints/` — Saved PyTorch model checkpoints (`.pt`) and pickled Logistic Regression models (`.pkl`) for every model and seed.
+- `model_runs.csv` and `model_summary.csv` — Per-seed and aggregated (`mean ± std`) test metrics and 95% bootstrap confidence intervals.
+- `ablation_runs.csv` and `ablation_summary.csv` — Controlled experiments covering (A) Node Features, (B) Graph Structure & PMI Thresholds, (C) Training Scale, (D) Degree-Preserving Rewired Null Models, and (E) Extra-Credit Temporal Recency.
+- `training_curves_seed42.png`, `pr_roc_curves_seed42.png`, and `confusion_matrices_seed42.png` — Publication-ready evaluation plots.

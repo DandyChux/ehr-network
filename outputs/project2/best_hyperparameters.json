@@ -1,0 +1,50 @@
+{
+  "logistic": {
+    "C": 0.1,
+    "val_auprc": 0.3187591374269006
+  },
+  "gcn": {
+    "hidden_dim": 32,
+    "learning_rate": 0.001,
+    "dropout": 0.4,
+    "weight_decay": 0.0001,
+    "layers": 2,
+    "optimizer": "Adam",
+    "batch_size": "full_graph",
+    "best_epoch": 2,
+    "val_auprc": 0.3329831932773109
+  },
+  "sage": {
+    "hidden_dim": 32,
+    "learning_rate": 0.001,
+    "dropout": 0.2,
+    "weight_decay": 0.0001,
+    "layers": 2,
+    "optimizer": "Adam",
+    "batch_size": "full_graph",
+    "best_epoch": 7,
+    "val_auprc": 0.36815870467014583
+  },
+  "gat": {
+    "hidden_dim": 32,
+    "learning_rate": 0.001,
+    "dropout": 0.2,
+    "weight_decay": 0.0001,
+    "layers": 2,
+    "optimizer": "Adam",
+    "batch_size": "full_graph",
+    "best_epoch": 3,
+    "val_auprc": 0.3355123299319728
+  },
+  "temporal_resgat": {
+    "hidden_dim": 64,
+    "learning_rate": 0.001,
+    "dropout": 0.2,
+    "weight_decay": 0.0001,
+    "layers": 2,
+    "optimizer": "Adam",
+    "batch_size": "full_graph",
+    "best_epoch": 2,
+    "val_auprc": 0.34790043290043293
+  }
+}
